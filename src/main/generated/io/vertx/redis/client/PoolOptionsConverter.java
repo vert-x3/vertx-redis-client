@@ -22,6 +22,16 @@ public class PoolOptionsConverter {
             obj.setCleanerInterval(((Number)member.getValue()).intValue());
           }
           break;
+        case "refreshPeriod":
+          if (member.getValue() instanceof Number) {
+            obj.setRefreshPeriod(java.time.Duration.of(((Number)member.getValue()).longValue(), java.time.temporal.ChronoUnit.MILLIS));
+          }
+          break;
+        case "connectTimeout":
+          if (member.getValue() instanceof Number) {
+            obj.setConnectTimeout(java.time.Duration.of(((Number)member.getValue()).longValue(), java.time.temporal.ChronoUnit.MILLIS));
+          }
+          break;
         case "maxSize":
           if (member.getValue() instanceof Number) {
             obj.setMaxSize(((Number)member.getValue()).intValue());
@@ -55,6 +65,12 @@ public class PoolOptionsConverter {
       json.put("name", obj.getName());
     }
     json.put("cleanerInterval", obj.getCleanerInterval());
+    if (obj.getRefreshPeriod() != null) {
+      json.put("refreshPeriod", obj.getRefreshPeriod().toMillis());
+    }
+    if (obj.getConnectTimeout() != null) {
+      json.put("connectTimeout", obj.getConnectTimeout().toMillis());
+    }
     json.put("maxSize", obj.getMaxSize());
     json.put("maxWaiting", obj.getMaxWaiting());
     json.put("recycleTimeout", obj.getRecycleTimeout());

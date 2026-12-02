@@ -18,8 +18,10 @@ import org.junit.jupiter.api.extension.RegisterExtension;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
+import java.time.Duration;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.IntStream;
@@ -246,7 +248,7 @@ public class RedisPooledTest {
         .setConnectionString(redis.getRedisUri())
         .setMaxPoolSize(1)
         .setMaxPoolWaiting(1)
-        .setPoolCleanerInterval(1000)
+        .setPoolRefreshPeriod(Duration.ofSeconds(1))
         .setPoolRecycleTimeout(1000));
 
     client.connect()
@@ -268,6 +270,35 @@ public class RedisPooledTest {
   }
 
   @Test
+  public void connectTimeout(VertxTestContext test) {
+    final Redis client = Redis.createClient(
+      context.vertx(),
+      new RedisOptions()
+        .setConnectionString(redis.getRedisUri())
+        .setMaxPoolSize(1)
+        .setMaxPoolWaiting(1)
+        .setPoolConnectTimeout(Duration.ofMillis(200)));
+
+    client.connect()
+      .onComplete(test.succeeding(conn -> {
+        // the pool is exhausted, the acquisition waits and times out
+        client.connect()
+          .onComplete(test.failing(err -> {
+            assertTrue(err instanceof TimeoutException);
+            assertEquals("Timeout waiting for connection", err.getMessage());
+            // the timed out acquisition left the wait queue: the released connection
+            // serves a new acquisition
+            conn.close()
+              .compose(ignored -> client.connect())
+              .onComplete(test.succeeding(conn2 -> {
+                conn2.close();
+                test.completeNow();
+              }));
+          }));
+      }));
+  }
+
+  @Test
   public void simpleTestReuse(VertxTestContext test) {
     final Redis client = Redis.createClient(
       context.vertx(),
@@ -275,7 +306,7 @@ public class RedisPooledTest {
         .setConnectionString(redis.getRedisUri())
         .setMaxPoolSize(1)
         .setMaxPoolWaiting(1)
-        .setPoolCleanerInterval(1000)
+        .setPoolRefreshPeriod(Duration.ofSeconds(1))
         .setPoolRecycleTimeout(1000));
 
     client.connect()

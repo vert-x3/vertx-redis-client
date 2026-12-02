@@ -24,6 +24,7 @@ import io.vertx.core.net.NetClientOptions;
 import io.vertx.core.tracing.TracingPolicy;
 import io.vertx.redis.client.impl.RedisURI;
 
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -544,7 +545,10 @@ public class RedisOptions {
    * The value of -1 means connection pool cleaning is disabled.
    *
    * @return the cleaning interval in milliseconds, or -1 for never
+   *
+   * @deprecated the cleaner interval is unused, instead use {@link #getPoolRefreshPeriod()}
    */
+  @Deprecated
   public int getPoolCleanerInterval() {
     return poolOptions.getCleanerInterval();
   }
@@ -563,9 +567,74 @@ public class RedisOptions {
    *
    * @param poolCleanerInterval the cleaning interval in milliseconds, or -1 for never
    * @return fluent self
+   *
+   * @deprecated the cleaner interval is unused, instead use {@link #setPoolRefreshPeriod(Duration)}
    */
+  @Deprecated
   public RedisOptions setPoolCleanerInterval(int poolCleanerInterval) {
     poolOptions.setCleanerInterval(poolCleanerInterval);
+    return this;
+  }
+
+  /**
+   * Get the period of the connection pool refresh timer.
+   * <p>
+   * By default, the refresh period is 100 milliseconds.
+   *
+   * @return the pool refresh period
+   */
+  public Duration getPoolRefreshPeriod() {
+    return poolOptions.getRefreshPeriod();
+  }
+
+  /**
+   * Set the period of the connection pool refresh timer: the refresh performs the pool
+   * maintenance tasks, it reaps the connections that exceeded their
+   * {@linkplain #setPoolRecycleTimeout(int) recycle timeout} or
+   * {@linkplain #setPoolMaxLifetime(long) maximum lifetime} and times out the expired
+   * connection acquisitions. The period bounds the resolution of
+   * {@link #setPoolConnectTimeout(Duration)}.
+   * <p>
+   * The period must be positive: the pool relies on the refresh for its maintenance tasks.
+   * <p>
+   * By default, the refresh period is 100 milliseconds.
+   *
+   * @param poolRefreshPeriod the pool refresh period
+   * @return fluent self
+   * @throws NullPointerException when the period is {@code null}
+   * @throws IllegalArgumentException when the period is not positive
+   */
+  public RedisOptions setPoolRefreshPeriod(Duration poolRefreshPeriod) {
+    poolOptions.setRefreshPeriod(poolRefreshPeriod);
+    return this;
+  }
+
+  /**
+   * Get how long an acquisition can wait for a pooled connection before it times out.
+   * <p>
+   * By default, the connect timeout is 30 seconds.
+   *
+   * @return the connect timeout
+   */
+  public Duration getPoolConnectTimeout() {
+    return poolOptions.getConnectTimeout();
+  }
+
+  /**
+   * Set how long an acquisition can wait for a pooled connection before it times out. The
+   * timeout resolution is bounded by the {@linkplain #setPoolRefreshPeriod(Duration) refresh period}.
+   * <p>
+   * The timeout must be positive: every connection acquisition has a deadline.
+   * <p>
+   * By default, the connect timeout is 30 seconds.
+   *
+   * @param poolConnectTimeout the connect timeout
+   * @return fluent self
+   * @throws NullPointerException when the timeout is {@code null}
+   * @throws IllegalArgumentException when the timeout is not positive
+   */
+  public RedisOptions setPoolConnectTimeout(Duration poolConnectTimeout) {
+    poolOptions.setConnectTimeout(poolConnectTimeout);
     return this;
   }
 
@@ -622,7 +691,7 @@ public class RedisOptions {
 
   /**
    * Get how long a connection can stay unused before it is recycled during connection pool
-   * {@linkplain #getPoolCleanerInterval() cleaning}.
+   * {@linkplain #getPoolRefreshPeriod() refresh}.
    * <p>
    * The value is in milliseconds. By default, the recycle timeout is 3 minutes.
    * The value of -1 means connection recycling is disabled.
@@ -635,7 +704,7 @@ public class RedisOptions {
 
   /**
    * Set how long a connection can stay unused before it is recycled during connection pool
-   * {@linkplain #setPoolCleanerInterval(int) cleaning}.
+   * {@linkplain #setPoolRefreshPeriod(Duration) refresh}.
    * <p>
    * The value is in milliseconds. By default, the recycle timeout is 3 minutes.
    * The value of -1 means connection recycling is disabled.
@@ -650,7 +719,7 @@ public class RedisOptions {
 
   /**
    * Get how long a connection can exist before it is recycled during connection pool
-   * {@linkplain #getPoolCleanerInterval() cleaning}.
+   * {@linkplain #getPoolRefreshPeriod() refresh}.
    * <p>
    * The value is in milliseconds. By default, the maximum lifetime is -1.
    * The value of -1 means connections are never too old.
@@ -667,7 +736,7 @@ public class RedisOptions {
 
   /**
    * Set how long a connection can exist before it is recycled during connection pool
-   * {@linkplain #setPoolCleanerInterval(int) cleaning}.
+   * {@linkplain #setPoolRefreshPeriod(Duration) refresh}.
    * <p>
    * The value is in milliseconds. By default, the maximum lifetime is -1.
    * The value of -1 means connections are never too old.
