@@ -26,6 +26,7 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
 import java.lang.reflect.Field;
+import java.time.Duration;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
@@ -45,7 +46,7 @@ public class ConnectionRecyclingTest {
     RedisOptions options = new RedisOptions()
       .setConnectionString(redis.getRedisUri())
       .setMaxPoolSize(2)
-      .setPoolCleanerInterval(100)
+      .setPoolRefreshPeriod(Duration.ofMillis(100))
       .setPoolRecycleTimeout(1000);
     client = Redis.createClient(vertx, options);
   }
@@ -137,7 +138,7 @@ public class ConnectionRecyclingTest {
     RedisOptions options = new RedisOptions()
       .setConnectionString(redis.getRedisUri())
       .setMaxPoolSize(2)
-      .setPoolCleanerInterval(100)
+      .setPoolRefreshPeriod(Duration.ofMillis(100))
       .setPoolMaxLifetime(1000);
     Redis client = Redis.createClient(vertx, options);
 

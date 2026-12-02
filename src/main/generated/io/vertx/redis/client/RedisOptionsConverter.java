@@ -92,6 +92,16 @@ public class RedisOptionsConverter {
             obj.setPoolCleanerInterval(((Number)member.getValue()).intValue());
           }
           break;
+        case "poolRefreshPeriod":
+          if (member.getValue() instanceof Number) {
+            obj.setPoolRefreshPeriod(java.time.Duration.of(((Number)member.getValue()).longValue(), java.time.temporal.ChronoUnit.MILLIS));
+          }
+          break;
+        case "poolConnectTimeout":
+          if (member.getValue() instanceof Number) {
+            obj.setPoolConnectTimeout(java.time.Duration.of(((Number)member.getValue()).longValue(), java.time.temporal.ChronoUnit.MILLIS));
+          }
+          break;
         case "maxPoolSize":
           if (member.getValue() instanceof Number) {
             obj.setMaxPoolSize(((Number)member.getValue()).intValue());
@@ -211,6 +221,12 @@ public class RedisOptionsConverter {
       json.put("tracingPolicy", obj.getTracingPolicy().name());
     }
     json.put("poolCleanerInterval", obj.getPoolCleanerInterval());
+    if (obj.getPoolRefreshPeriod() != null) {
+      json.put("poolRefreshPeriod", obj.getPoolRefreshPeriod().toMillis());
+    }
+    if (obj.getPoolConnectTimeout() != null) {
+      json.put("poolConnectTimeout", obj.getPoolConnectTimeout().toMillis());
+    }
     json.put("maxPoolSize", obj.getMaxPoolSize());
     json.put("maxPoolWaiting", obj.getMaxPoolWaiting());
     json.put("poolRecycleTimeout", obj.getPoolRecycleTimeout());

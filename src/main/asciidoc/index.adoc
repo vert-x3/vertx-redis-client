@@ -494,12 +494,13 @@ Not because of this client but how Redis works.
 
 All client variations are backed by a connection pool.
 By default, the configuration sets the pool size to 1, which means that it operates just like a single connection.
-There are 4 tunables for the pool:
+There are 5 tunables for the pool:
 
 * `maxPoolSize` the max number of connections on the pool (default `6`)
 * `maxPoolWaiting` the max waiting handlers to get a connection on a queue (default `24`)
-* `poolCleanerInterval` the interval how often connections will be cleaned (default `30 seconds`)
-* `poolRecycleTimeout` the timeout to keep an unused connection in the pool (default `3 mintues`)
+* `poolConnectTimeout` the timeout to acquire a connection from the pool (default `30 seconds`)
+* `poolRefreshPeriod` the period of the pool refresh timer that reaps the stale connections and times out the expired connection acquisitions (default `100 milliseconds`)
+* `poolRecycleTimeout` the timeout to keep an unused connection in the pool (default `3 minutes`)
 
 Pooling is quite useful to avoid custom connection management, for example you can just use as:
 

@@ -21,8 +21,10 @@ import io.vertx.core.Promise;
 import io.vertx.core.ThreadingModel;
 import io.vertx.core.internal.pool.ConnectResult;
 import io.vertx.core.internal.pool.ConnectionPool;
+import io.vertx.core.internal.pool.DefaultConnectionPool;
 import io.vertx.core.internal.pool.Lease;
 import io.vertx.core.internal.pool.PoolConnector;
+import io.vertx.core.internal.pool.PoolWaiter;
 import io.vertx.core.internal.resource.ManagedResource;
 import io.vertx.core.internal.resource.ResourceManager;
 import io.vertx.core.net.ConnectOptions;
@@ -45,7 +47,9 @@ import io.vertx.redis.client.Request;
 import io.vertx.redis.client.Response;
 import io.vertx.redis.client.impl.types.ErrorType;
 
+import java.time.Duration;
 import java.util.Objects;
+import java.util.concurrent.TimeoutException;
 import java.util.function.Function;
 import java.util.function.Supplier;
 
@@ -83,24 +87,22 @@ public class RedisConnectionManager implements Function<RedisConnectionManager.C
   }
 
   synchronized void start() {
-    long period = poolOptions.getCleanerInterval();
-    this.timerID = period > 0 ? vertx.setTimer(period, id -> checkExpired(period)) : -1;
+    // the refresh period is validated positive, a sub-millisecond period rounds up to the timer resolution
+    long period = Math.max(1, poolOptions.getRefreshPeriod().toMillis());
+    this.timerID = vertx.setTimer(period, id -> refresh(period));
   }
 
-  private void checkExpired(long period) {
-    pooledConnectionManager.forEach(e ->
-      ((RedisEndpoint) e).pool.evict(conn -> !conn.isValid(), (conns, err) -> {
-        if (err == null) {
-          for (RedisConnectionInternal conn : conns) {
-            // on close we reset the default handlers
-            conn.handler(null);
-            conn.endHandler(null);
-            conn.exceptionHandler(null);
-            conn.forceClose();
-          }
-        }
-      }));
-    timerID = vertx.setTimer(period, id -> checkExpired(period));
+  private void refresh(long period) {
+    synchronized (this) {
+      if (timerID == -1) {
+        // cancelled
+        return;
+      }
+      timerID = vertx.setTimer(period, id -> refresh(period));
+    }
+    // the refresh performs the pool maintenance tasks: it evicts and closes the stale
+    // connections and times out the expired connection acquisitions
+    pooledConnectionManager.forEach(e -> ((RedisEndpoint) e).pool.refresh());
   }
 
   public static class ConnectionKey {
@@ -148,9 +150,18 @@ public class RedisConnectionManager implements Function<RedisConnectionManager.C
       this.setup = setup;
     }
 
-    @Override
     public boolean isValid(RedisConnectionInternal conn) {
-      return conn.isValid();
+      // the connection checker the pool is built with owns the connection validity
+      throw new UnsupportedOperationException();
+    }
+
+    @Override
+    public void close(RedisConnectionInternal conn) {
+      // on close we reset the default handlers
+      conn.handler(null);
+      conn.endHandler(null);
+      conn.exceptionHandler(null);
+      conn.forceClose();
     }
 
     @Override
@@ -444,9 +455,17 @@ public class RedisConnectionManager implements Function<RedisConnectionManager.C
     return fut;
   }
 
+  private static final TimeoutException POOL_CONNECT_TIMEOUT_EXCEPTION = new TimeoutException("Timeout waiting for connection") {
+    @Override
+    public synchronized Throwable fillInStackTrace() {
+      return this;
+    }
+  };
+
   public static class RedisEndpoint extends ManagedResource {
 
     final ConnectionPool<RedisConnectionInternal> pool;
+    final Duration connectTimeout;
 
     public ConnectionPool<RedisConnectionInternal> pool() {
       return pool;
@@ -454,12 +473,28 @@ public class RedisConnectionManager implements Function<RedisConnectionManager.C
 
     public RedisEndpoint(VertxInternal vertx, NetClientInternal netClient, NetClientOptions netClientOptions, PoolOptions poolOptions, Supplier<Future<RedisConnectOptions>> connectOptions, TracingPolicy tracingPolicy, String connectionString, Request setup) {
       PoolConnector<RedisConnectionInternal> connector = new RedisConnectionProvider(vertx, netClient, netClientOptions, poolOptions, connectOptions, tracingPolicy, connectionString, setup);
-      pool = ConnectionPool.pool(connector, new int[]{poolOptions.getMaxSize()}, poolOptions.getMaxWaiting());
+      pool = DefaultConnectionPool.builder(connector)
+        .withMaxSizes(new int[]{poolOptions.getMaxSize()})
+        .withMaxWaiters(poolOptions.getMaxWaiting())
+        .withConnectionChecker(RedisConnectionInternal::isValid)
+        .build();
+      connectTimeout = poolOptions.getConnectTimeout();
     }
 
     public Future<Lease<RedisConnectionInternal>> requestConnection(ContextInternal ctx) {
       Promise<Lease<RedisConnectionInternal>> promise = ctx.promise();
-      pool.acquire(ctx, 0, (lease, err) -> {
+      // The pool settles an acquisition exactly once: either it delivers the outcome to the
+      // completable, or it times out the waiter and signals the listener, handling the timed
+      // out acquisition is up to the borrower
+      PoolWaiter.Listener<RedisConnectionInternal> listener = new PoolWaiter.Listener<RedisConnectionInternal>() {
+        @Override
+        public void onDequeue(PoolWaiter<RedisConnectionInternal> waiter, boolean timedOut) {
+          if (timedOut) {
+            promise.fail(POOL_CONNECT_TIMEOUT_EXCEPTION);
+          }
+        }
+      };
+      pool.acquire(ctx, listener, 0, connectTimeout, (lease, err) -> {
         if (err == null) {
           // increment the reference counter to avoid the pool to be closed too soon
           // once there are no more connections the pool is collected, so this counter needs
